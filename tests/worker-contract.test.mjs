@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sanitizeHistoryRecord, startWorker } from '../src/worker.mjs';
+
+function makeMockOrca(initialHistory = []) {
+  const storage = new Map([['fp.history', initialHistory]]);
+  const secrets = new Map();
+  const handlers = new Map();
+  const commands = new Map();
+  const statusUpdates = [];
+  const posts = [];
+  const hostCalls = [];
+
+  const orca = {
+    log: () => {},
+    storage: {
+      get: async (k) => (storage.has(k) ? storage.get(k) : null),
+      set: async (k, v) => { storage.set(k, v); },
+      delete: async (k) => { storage.delete(k); },
+    },
+    secrets: {
+      get: async (k) => (secrets.has(k) ? secrets.get(k) : null),
+      set: async (k, v) => { secrets.set(k, v); },
+      delete: async (k) => { secrets.delete(k); },
+    },
+    panels: {
+      handle: (name, fn) => {
+        handlers.set(name, fn);
+        return { dispose: () => handlers.delete(name) };
+      },
+      post: (ev, payload) => { posts.push({ ev, payload }); },
+    },
+    commands: {
+      register: (id, fn) => {
+        commands.set(id, fn);
+        return { dispose: () => commands.delete(id) };
+      },
+    },
+    events: { on: () => ({ dispose: () => {} }) },
+    host: {
+      has: (m) => ['settings.get', 'workspace.readContext', 'workspace.list', 'agents.list', 'statusBar.update', 'terminal.sendText'].includes(m),
+      call: async (m, params) => {
+        hostCalls.push({ m, params });
+        if (m === 'settings.get') return { settings: { language: 'en', passThresholdPct: 80 } };
+        if (m === 'workspace.readContext') return { workspaceId: 'ws-1', branch: 'main', displayName: 'demo', terminals: [{ id: 'term-1', title: 'codex' }] };
+        if (m === 'workspace.list') return { workspaces: [{ id: 'ws-1', name: 'demo', branch: 'main', path: '/tmp/demo' }] };
+        if (m === 'agents.list') return { agents: [{ terminalId: 'term-1', agent: 'codex', state: 'waiting' }] };
+        if (m === 'statusBar.update') { statusUpdates.push(params); return { ok: true }; }
+        if (m === 'terminal.sendText') return { accepted: true };
+        return null;
+      },
+    },
+  };
+
+  return { orca, storage, secrets, handlers, commands, statusUpdates, posts, hostCalls };
+}
+
+test('sanitizeHistoryRecord heals legacy v0.1 TraceOne probability:0 records and preserves thinkingTokens', () => {
+  const healed = sanitizeHistoryRecord({
+    id: 'old-1',
+    at: 1000,
+    channel: 'cli',
+    engine: 'traceone',
+    effort: 'high',
+    verdict: {
+      status: 'verified',
+      expectedModel: 'gemini-4-neon',
+      predictedModel: 'gemini-4-neon-low',
+      predictedName: 'Gemini 4 Neon (Low)',
+      probability: 0,
+      support: 0.981,
+      threshold: 0.2,
+      topCandidates: [{ model: 'gemini-4-neon-low', displayName: 'Gemini 4 Neon (Low)', probability: 0, score: 2.5 }],
+    },
+    samples: [{ index: 0, state: 'complete', attempts: 1, parsedCount: 48, expectedCount: 48, usage: { inputTokens: 19000, outputTokens: 3000, thinkingTokens: 2800 } }],
+  });
+  assert.equal(healed.verdict.probability, null);
+  assert.equal(healed.verdict.support, 0.981);
+  assert.equal(healed.verdict.predictedName, 'Gemini 4 Neon');
+  assert.equal(healed.verdict.topCandidates[0].probability, null);
+  assert.equal(healed.verdict.topCandidates[0].displayName, 'Gemini 4 Neon');
+  assert.equal(healed.samples[0].usage.thinkingTokens, 2800);
+});
+
+test('worker supports secret isolation, batch runs, auto routing (AGY Claude -> Dubias), account switch, and worst-severity status bar', async () => {
+  const mock = makeMockOrca();
+  let dubiasCalls = 0;
+  let traceOneCalls = 0;
+  let selectedAccount = null;
+
+  const worker = await startWorker(mock.orca, {
+    traceOneEngine: {
+      getPrompt: () => 'Return 48 pairs',
+      getRoutes: (p) => (p === 'antigravity' ? ['gemini-4-neon-low'] : ['gpt-6.2-astra', 'gpt-5.6-luna']),
+      getStatus: () => ({ available: true, offline: true, totalRoutes: 17, codexRoutes: ['gpt-6.2-astra'], geminiRoutes: ['gemini-4-neon-low'] }),
+      countPairsPreview: () => 48,
+      analyze: async () => {
+        traceOneCalls += 1;
+        const pred = traceOneCalls === 1 ? 'gpt-6.2-astra' : 'gpt-5.6-luna';
+        return {
+          platform: 'codex',
+          label: pred,
+          closed: pred,
+          path: 'legacy',
+          valid: true,
+          used: 48,
+          support: 0.92,
+          threshold: 0.5,
+          candidates: [{ model: pred, displayName: pred, score: 1.5, relativeShare: 0.9 }],
+          bankModelIds: ['gpt-6.2-astra', 'gpt-5.6-luna'],
+        };
+      },
+    },
+    contextDetector: {
+      setDirs: () => {},
+      selectAccount: async (agent, accountId) => {
+        selectedAccount = { agent, accountId };
+        return { ok: true };
+      },
+      discoverActiveTargets: async () => ({
+        targets: [],
+        subscriptions: [{ id: 'codex', name: 'Codex', signedIn: true, cliAvailable: true, accounts: [], models: [] }],
+        defaultTarget: { id: 'default:codex', agent: 'codex', requestedModel: 'gpt-6.2-astra', effort: 'low', passive: {} },
+        defaults: { codex: { model: 'gpt-6.2-astra', effort: 'low', account: '' }, claude: {}, agy: {} },
+        modelCatalogs: { codex: [], agy: [], claude: [] },
+      }),
+    },
+    dubiasEngine: {
+      getStatus: async () => ({ available: true, loaded: true, updating: false, builtAt: '2026-12-20', modelCount: 78, modelIds: ['claude-opus-5.5'], sizeBytes: 100 }),
+      generateChallenges: () => [{ id: 'd1', expected_count: 300, prompt: 'Pick 300 ints' }],
+      parseNumbers: () => Array(200).fill(12),
+      ensureLoaded: async () => {},
+      analyze: async () => {
+        dubiasCalls += 1;
+        return {
+          analysis: { decision: 'scored', prediction: 'claude-opus-5.5', probability: 0.91, used_outputs: 3, results: [{ model: 'claude-opus-5.5', display_name: 'Claude Opus 5.5', probability: 0.91, score: 1.0 }] },
+          bankModelIds: ['claude-opus-5.5'],
+          builtAt: '2026-12-20',
+        };
+      },
+    },
+    detectClisFn: () => ({ codex: true, claude: true, agy: true }),
+    runCliProbeFn: async () => ({ ok: true, text: '[]', durationMs: 25, usage: { inputTokens: 100, outputTokens: 20, thinkingTokens: 15 } }),
+  });
+
+  // Secret isolation check
+  const saved = await worker.saveApiProfile({ baseUrl: 'https://api.example.com/v1', api: 'responses', model: 'gpt-6.2-astra', apiKey: 'sk-secret-xyz' });
+  assert.equal(saved.hasApiKey, true);
+  assert.ok(!JSON.stringify(mock.storage.get('fp.apiProfile')).includes('sk-secret-xyz'));
+
+  // Account switch
+  const acctRes = await worker.selectAccount({ agent: 'codex', accountId: 'acc-9' });
+  assert.equal(acctRes.ok, true);
+  assert.deepEqual(selectedAccount, { agent: 'codex', accountId: 'acc-9' });
+
+  // Non-blocking batch with 2 Codex items (verified + downgraded) + 1 AGY Claude item (auto -> dubias!)
+  const started = await worker.runBatch({
+    mode: 'all-efforts',
+    label: 'Mixed Batch',
+    items: [
+      { channel: 'cli', agent: 'codex', model: 'gpt-6.2-astra', effort: 'low', engine: 'auto' },
+      { channel: 'cli', agent: 'codex', model: 'gpt-6.2-astra', effort: 'high', engine: 'auto' },
+      { channel: 'cli', agent: 'agy', model: 'claude-opus-5-5', effort: 'low', engine: 'auto' },
+    ],
+  });
+  assert.equal(started.ok, true);
+  assert.equal(started.started, true);
+  assert.equal(started.total, 3);
+  await worker.waitForIdle();
+
+  assert.equal(traceOneCalls, 2);
+  assert.equal(dubiasCalls, 1);
+  // Worst severity across batch (downgraded) wins status bar tone.
+  assert.equal(mock.statusUpdates.at(-1).tone, 'danger');
+
+  const snap = await worker.buildSnapshot();
+  assert.equal(snap.history.length, 3);
+  assert.equal(snap.batch.completed, 3);
+  assert.equal(snap.batch.running, false);
+
+  // Push prompt never submits
+  await worker.pushPrompt({ prompt: 'hello' });
+  assert.equal(mock.hostCalls.find((c) => c.m === 'terminal.sendText').params.enter, false);
+
+  await worker.stop();
+});

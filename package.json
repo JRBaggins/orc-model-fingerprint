@@ -1,0 +1,15 @@
+{
+  "name": "orc-model-fingerprint",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Orca plugin to detect silent model downgrades and swaps via dual MIT-licensed fingerprinting engines (Dubias + TraceOne).",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "validate": "orca plugin validate .",
+    "types": "orca plugin types .",
+    "inspect": "orca plugin inspect .",
+    "preview": "python3 -m http.server 8775"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,216 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "orc-model-fingerprint",
+  "name": "Model Fingerprint",
+  "version": "0.2.0",
+  "description": "Detect silent model downgrades and routing swaps for your active Orca models using dual MIT-licensed fingerprinting engines (Dubias 80+ models and TraceOne 48-pairs) across Codex CLI, Claude Code CLI, Antigravity CLI, custom API relays, and manual offline scoring.",
+  "author": {
+    "name": "JRBaggins",
+    "url": "https://github.com/JRBaggins"
+  },
+  "repository": "https://github.com/JRBaggins/orc-model-fingerprint",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Model Fingerprint showing grouped Orca subscriptions, calm monochrome controls, and the slide-over verdict inspector in dark mode"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-dark.png",
+      "alt": "Model Fingerprint dark mode detecting a suspected model downgrade with inline attribution diff and candidate weight bars",
+      "caption": "Instant downgrade detection with inline attribution diff and candidate weights (Dark)"
+    },
+    {
+      "path": "assets/screenshot-light.png",
+      "alt": "Model Fingerprint light mode featuring Multica neutral monochrome styling, collapsible subscription groups, and verified verdict panel",
+      "caption": "Calm neutral light theme with grouped subscriptions and slide-over inspector (Light)"
+    },
+    {
+      "path": "assets/screenshot-method.png",
+      "alt": "In-app Detection Methodology view explaining TraceOne pairs48, Dubias lmfpd-sdk, auto routing, and anti-false-positive verdict rules",
+      "caption": "Built-in Methodology guide explaining TraceOne, Dubias, thresholds, and privacy"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.260"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "fingerprint",
+        "title": "Model Fingerprint",
+        "icon": "activity",
+        "entry": "view/index.html",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "fingerprint-tab",
+        "title": "Model Fingerprint",
+        "extensions": [
+          ".modelfp"
+        ],
+        "entry": "view/editor.html",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "new-model-fingerprint",
+        "title": "New Model Fingerprint Tab",
+        "extension": ".modelfp",
+        "template": "templates/probe.modelfp"
+      }
+    ],
+    "commands": [
+      {
+        "id": "modelFingerprint.toggleSidebar",
+        "title": "Model Fingerprint: Toggle Right Sidebar",
+        "action": "sidebar.right.toggle"
+      },
+      {
+        "id": "modelFingerprint.summary",
+        "title": "Model Fingerprint: Print Latest Verdict Summary"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "model-fingerprint",
+        "text": "FP: Ready",
+        "icon": "activity",
+        "tooltip": "Model Fingerprint — click to open panel",
+        "command": "modelFingerprint.toggleSidebar"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "language",
+        "title": "Display language",
+        "description": "UI language for Model Fingerprint. Auto follows Orca's UI locale.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "zh-CN",
+          "en"
+        ],
+        "enumLabels": [
+          "Auto (follow Orca)",
+          "Simplified Chinese",
+          "English"
+        ]
+      },
+      {
+        "key": "theme",
+        "title": "Color theme",
+        "description": "Color palette for Model Fingerprint. Auto follows Orca's light or dark appearance.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "light",
+          "dark"
+        ],
+        "enumLabels": [
+          "Auto (follow Orca)",
+          "Light",
+          "Dark"
+        ]
+      },
+      {
+        "key": "defaultEngine",
+        "title": "Default fingerprint engine",
+        "description": "Auto chooses TraceOne 48-pairs for fast 1-probe Codex/Antigravity checks or Dubias 3-probe attribution for all other models.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "dubias",
+          "traceone"
+        ],
+        "enumLabels": [
+          "Auto (recommended)",
+          "Dubias (3 probes, 80+ models)",
+          "TraceOne (1 probe, Codex / Antigravity)"
+        ]
+      },
+      {
+        "key": "passThresholdPct",
+        "title": "Pass confidence threshold (%)",
+        "description": "Minimum calibrated probability required by Dubias to mark a run as Verified or Downgraded.",
+        "type": "integer",
+        "default": 80,
+        "minimum": 50,
+        "maximum": 95
+      },
+      {
+        "key": "dubiasConcurrency",
+        "title": "Dubias probe concurrency",
+        "description": "Number of concurrent Dubias challenge requests (1-3).",
+        "type": "integer",
+        "default": 1,
+        "minimum": 1,
+        "maximum": 3
+      },
+      {
+        "key": "probeTimeoutSeconds",
+        "title": "Probe timeout (seconds)",
+        "description": "Per-probe timeout before aborting a CLI or API call.",
+        "type": "integer",
+        "default": 150,
+        "minimum": 30,
+        "maximum": 300
+      },
+      {
+        "key": "claudeDir",
+        "title": "Claude Code folder",
+        "description": "Folder holding Claude Code's projects directory. Empty uses ~/.claude.",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.claude"
+      },
+      {
+        "key": "codexDir",
+        "title": "Codex folder",
+        "description": "Folder holding Codex's sessions directory. Empty uses ~/.codex.",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.codex"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}
