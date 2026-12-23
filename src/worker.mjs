@@ -1,6 +1,9 @@
 // Orca trusted-worker entry point for orc-model-fingerprint v0.2.0.
 // Manual trigger only: never sends background/scheduled probes or downloads banks on activation.
 import { randomUUID } from 'node:crypto';
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   formatCanonicalModelLabel,
   formatModelLabel,
@@ -60,6 +63,8 @@ const SEVERITY_RANK = {
 };
 
 const KNOWN_AGENT_TUIS = new Set(['claude', 'codex', 'agy', 'antigravity', 'gemini', 'opencode', 'pi', 'omp']);
+const BUNDLED_TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'probe.modelfp');
+const MODELFP_STUB_CONTENT = JSON.stringify({ kind: 'orc-model-fingerprint', version: 1, title: 'Model Fingerprint' }, null, 2) + '\n';
 
 let activeWorker = null;
 
@@ -1265,6 +1270,47 @@ export async function startWorker(
     return { ok: true, apiProfile: profile, hasApiKey: Boolean(existing), keySaved, secretError };
   }
 
+  async function openTabHandler() {
+    if (!has('editor.open')) return { ok: false, error: 'open_tab_unavailable' };
+    context = (await call('workspace.readContext')) ?? context;
+    const rows = await listWorkspaces();
+    const activeWorkspace = findFocusedWorkspace(rows, context) || rows[0] || null;
+    if (!activeWorkspace?.id) return { ok: false, error: 'open_tab_unavailable' };
+
+    const wsPath = typeof activeWorkspace.path === 'string' ? activeWorkspace.path : '';
+    if (wsPath) {
+      for (const relPath of ['templates/probe.modelfp', '.orca/model-fingerprint.modelfp']) {
+        try {
+          await access(join(wsPath, relPath));
+          const res = await orca.host.call('editor.open', { workspaceId: activeWorkspace.id, path: relPath });
+          if (res?.opened !== false) return { ok: true, workspaceId: activeWorkspace.id, path: relPath };
+        } catch {
+          // try next candidate
+        }
+      }
+    }
+
+    try {
+      const res = await orca.host.call('editor.open', { workspaceId: activeWorkspace.id, path: BUNDLED_TEMPLATE_PATH });
+      if (res?.opened !== false) return { ok: true, workspaceId: activeWorkspace.id, path: BUNDLED_TEMPLATE_PATH };
+    } catch {
+      // fallback to workspace-local stub file
+    }
+
+    if (!wsPath) return { ok: false, error: 'open_tab_failed' };
+    const fallbackRel = '.orca/model-fingerprint.modelfp';
+    const fallbackAbs = join(wsPath, fallbackRel);
+    try {
+      await mkdir(dirname(fallbackAbs), { recursive: true });
+      await writeFile(fallbackAbs, MODELFP_STUB_CONTENT, 'utf8');
+      const res = await orca.host.call('editor.open', { workspaceId: activeWorkspace.id, path: fallbackRel });
+      if (res?.opened !== false) return { ok: true, workspaceId: activeWorkspace.id, path: fallbackRel };
+      return { ok: false, error: 'open_tab_failed' };
+    } catch (err) {
+      return { ok: false, error: clipText(err?.message || err || 'open_tab_failed', 160) };
+    }
+  }
+
   function scheduleNotify() {
     if (stopped || notifyTimer) return;
     notifyTimer = setTimeout(() => {
@@ -1292,6 +1338,7 @@ export async function startWorker(
   register(() => orca.panels?.handle('fp.run', (input) => runFingerprintHandler(input)));
   register(() => orca.panels?.handle('fp.runBatch', (input) => runBatchHandler(input)));
   register(() => orca.panels?.handle('fp.selectAccount', (input) => selectAccountHandler(input)));
+  register(() => orca.panels?.handle('fp.openTab', () => openTabHandler()));
 
   register(() => orca.panels?.handle('fp.cancel', () => {
     if (!activeRun) return { ok: true, cancelled: false };
@@ -1346,6 +1393,8 @@ export async function startWorker(
     return formatDiagnosticSummary(history[0]);
   }));
 
+  register(() => orca.commands?.register('modelFingerprint.openTab', () => openTabHandler()));
+
   register(() => orca.events?.on('agent.status.changed', () => scheduleNotify()));
   register(() => orca.events?.on('workspace.changed', (payload) => {
     context = payload?.context ?? null;
@@ -1360,6 +1409,7 @@ export async function startWorker(
     runFingerprint: runFingerprintHandler,
     runBatch: runBatchHandler,
     selectAccount: selectAccountHandler,
+    openTab: openTabHandler,
     generateManual: generateManualHandler,
     scoreManual: scoreManualHandler,
     pushPrompt: pushPromptHandler,

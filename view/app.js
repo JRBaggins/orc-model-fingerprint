@@ -31,6 +31,7 @@ const ICONS = {
   file: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4V2Z"/><path d="M9 2v3h3"/><path d="M6 8.5h4M6 11h2.5"/></svg>',
   sliders: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.2" fill="currentColor"/><circle cx="10.5" cy="8" r="1.2" fill="currentColor"/><circle cx="7" cy="11.5" r="1.2" fill="currentColor"/></svg>',
   book: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2A1.7 1.7 0 0 1 4.2 2H8v11.5H4.2a1.7 1.7 0 0 0-1.7 1V3.2Z"/><path d="M13.5 3.2A1.7 1.7 0 0 0 11.8 2H8v11.5h3.8a1.7 1.7 0 0 1 1.7 1V3.2Z"/></svg>',
+  openTab: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5 8 8"/><path d="M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5"/></svg>',
   trash: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3"/></svg>',
   statusPass: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="m5.5 8.2 1.7 1.7 3.3-3.5"/></svg>',
   statusFail: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.4"/><circle cx="8" cy="10.8" r="0.7" fill="currentColor" stroke="none"/></svg>',
@@ -111,7 +112,7 @@ function currentLang() {
 }
 
 function isTabMode() {
-  return document.body?.dataset?.mode === 'tab';
+  return document.body?.dataset?.mode === 'tab' || (typeof window !== 'undefined' && window.innerWidth >= 760);
 }
 
 function isMonitorView(v = state.activeView) {
@@ -592,6 +593,11 @@ function renderScopePopover(t) {
       ${item('engine', t.navEngine, ICONS.sliders, '', null)}
       ${item('method', t.navMethod, ICONS.book, '', null)}
       <div class="mc-popover-sep"></div>
+      <button type="button" class="mc-pop-item" data-action="open-tab" role="menuitem">
+        <span class="mc-nav-ic">${ICONS.openTab}</span>
+        <span class="mc-pop-item-main"><span>${esc(t.openInTab)}</span></span>
+      </button>
+      <div class="mc-popover-sep"></div>
       <div class="mc-pop-foot">
         <button type="button" class="mc-btn mc-btn-ghost mc-btn-xs" data-action="toggle-lang">${esc(t.langToggle)}</button>
         <button type="button" class="mc-btn mc-btn-ghost mc-btn-xs" data-action="refresh">${ICONS.refresh}<span>${esc(t.refresh)}</span></button>
@@ -630,6 +636,10 @@ function renderPageHeader(t) {
     ? `<span class="mc-run-pill"><span class="spin-ic">${ICONS.statusRun}</span><span>${esc(currentRunningLabel(t))}</span><span class="progress-time">${esc(currentElapsedText())}</span></span>`
     : '';
 
+  const openTabBtn = !isTabMode()
+    ? `<button type="button" class="mc-btn mc-btn-ghost mc-btn-icon" data-action="open-tab" title="${esc(t.openInTab)}" aria-label="${esc(t.openInTab)}">${ICONS.openTab}</button>`
+    : '';
+
   let rightActions = '';
   if (isMon) {
     const searchBtn = `<button type="button" class="mc-btn mc-btn-ghost mc-btn-icon" data-action="toggle-search" aria-pressed="${state.searchOpen}" title="${esc(t.searchToggleTip)}" aria-label="${esc(t.searchToggleTip)}">${ICONS.search}</button>`;
@@ -638,14 +648,16 @@ function renderPageHeader(t) {
       : '';
 
     if (state.running) {
-      rightActions = `${searchBtn}${refreshBtn}<button type="button" class="mc-btn mc-btn-danger-soft" data-action="cancel-run">${ICONS.stop}<span>${esc(t.stopRun)}</span></button>`;
+      rightActions = `${searchBtn}${refreshBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-danger-soft" data-action="cancel-run">${ICONS.stop}<span>${esc(t.stopRun)}</span></button>`;
     } else if (checkedCount > 0) {
-      rightActions = `${searchBtn}<button type="button" class="mc-btn mc-btn-ghost" data-action="clear-checks">${esc(t.clearSelection)}</button><button type="button" class="mc-btn mc-btn-primary" data-action="run-checked">${esc(fmtTemplate(t.runSelectedCompact, { count: checkedCount }))}</button>`;
+      rightActions = `${searchBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-ghost" data-action="clear-checks">${esc(t.clearSelection)}</button><button type="button" class="mc-btn mc-btn-primary" data-action="run-checked">${esc(fmtTemplate(t.runSelectedCompact, { count: checkedCount }))}</button>`;
     } else {
-      rightActions = `${searchBtn}${refreshBtn}<button type="button" class="mc-btn mc-btn-primary" data-action="run-all-visible"${!hasRunnable ? ' disabled' : ''}>${esc(t.runAllCompact)}</button>`;
+      rightActions = `${searchBtn}${refreshBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-primary" data-action="run-all-visible"${!hasRunnable ? ' disabled' : ''}>${esc(t.runAllCompact)}</button>`;
     }
   } else if (state.activeView === 'runs' && (state.snapshot?.history?.length || 0) > 0) {
-    rightActions = `<button type="button" class="mc-btn mc-btn-secondary mc-btn-xs" data-action="clear-history">${esc(t.clearHistory)}</button>`;
+    rightActions = `${openTabBtn}<button type="button" class="mc-btn mc-btn-secondary mc-btn-xs" data-action="clear-history">${esc(t.clearHistory)}</button>`;
+  } else {
+    rightActions = openTabBtn;
   }
 
   return `
@@ -1038,59 +1050,61 @@ function renderRunsView(t, lang) {
   }
 
   return `
-    <div class="mc-filter-strip">
-      <div class="mc-filter-chips">
-        ${filterAgents.map((f) => `<button type="button" class="mc-chip" data-action="filter-agent" data-val="${esc(f.id)}" aria-pressed="${state.runsAgentFilter === f.id}">${esc(f.label)}</button>`).join('')}
+    <div class="mc-runs-main">
+      <div class="mc-filter-strip">
+        <div class="mc-filter-chips">
+          ${filterAgents.map((f) => `<button type="button" class="mc-chip" data-action="filter-agent" data-val="${esc(f.id)}" aria-pressed="${state.runsAgentFilter === f.id}">${esc(f.label)}</button>`).join('')}
+        </div>
+        <span class="mc-group-spacer"></span>
+        <select id="runs-status-filter" class="compact-select" aria-label="${esc(t.filterStatusAll)}">
+          <option value="all"${state.runsStatusFilter === 'all' ? ' selected' : ''}>${esc(t.filterStatusAll)}</option>
+          <option value="verified"${state.runsStatusFilter === 'verified' ? ' selected' : ''}>${esc(t.statusVerified)}</option>
+          <option value="downgraded"${state.runsStatusFilter === 'downgraded' ? ' selected' : ''}>${esc(t.statusDowngraded)}</option>
+          <option value="mixed"${state.runsStatusFilter === 'mixed' ? ' selected' : ''}>${esc(t.statusMixed)}</option>
+          <option value="inconclusive"${state.runsStatusFilter === 'inconclusive' ? ' selected' : ''}>${esc(t.statusInconclusive)}</option>
+        </select>
       </div>
-      <span class="mc-group-spacer"></span>
-      <select id="runs-status-filter" class="compact-select" aria-label="${esc(t.filterStatusAll)}">
-        <option value="all"${state.runsStatusFilter === 'all' ? ' selected' : ''}>${esc(t.filterStatusAll)}</option>
-        <option value="verified"${state.runsStatusFilter === 'verified' ? ' selected' : ''}>${esc(t.statusVerified)}</option>
-        <option value="downgraded"${state.runsStatusFilter === 'downgraded' ? ' selected' : ''}>${esc(t.statusDowngraded)}</option>
-        <option value="mixed"${state.runsStatusFilter === 'mixed' ? ' selected' : ''}>${esc(t.statusMixed)}</option>
-        <option value="inconclusive"${state.runsStatusFilter === 'inconclusive' ? ' selected' : ''}>${esc(t.statusInconclusive)}</option>
-      </select>
-    </div>
 
-    <div class="mc-activity-strip">
-      <div class="kpi-row">
-        <div class="kpi-cell"><span class="kpi-label">${esc(t.passRate)}</span><span class="kpi-val tone-success-fg">${esc(stats.total ? fmtPct(stats.passRate, 0) : '—')}</span></div>
-        <div class="kpi-cell"><span class="kpi-label">${esc(t.downgradeRate)}</span><span class="kpi-val tone-danger-fg">${esc(stats.total ? fmtPct(stats.downgradeRate, 0) : '—')}</span></div>
-        <div class="kpi-cell"><span class="kpi-label">${esc(t.mixedRate)}</span><span class="kpi-val tone-warning-fg">${esc(stats.total ? fmtPct(stats.mixedRate, 0) : '—')}</span></div>
-        <div class="kpi-cell"><span class="kpi-label">${esc(t.totalRuns)}</span><span class="kpi-val">${esc(String(stats.total))}</span></div>
+      <div class="mc-activity-strip">
+        <div class="kpi-row">
+          <div class="kpi-cell"><span class="kpi-label">${esc(t.passRate)}</span><span class="kpi-val tone-success-fg">${esc(stats.total ? fmtPct(stats.passRate, 0) : '—')}</span></div>
+          <div class="kpi-cell"><span class="kpi-label">${esc(t.downgradeRate)}</span><span class="kpi-val tone-danger-fg">${esc(stats.total ? fmtPct(stats.downgradeRate, 0) : '—')}</span></div>
+          <div class="kpi-cell"><span class="kpi-label">${esc(t.mixedRate)}</span><span class="kpi-val tone-warning-fg">${esc(stats.total ? fmtPct(stats.mixedRate, 0) : '—')}</span></div>
+          <div class="kpi-cell"><span class="kpi-label">${esc(t.totalRuns)}</span><span class="kpi-val">${esc(String(stats.total))}</span></div>
+        </div>
+        <div class="heatmap" role="list">${tiles.join('')}</div>
       </div>
-      <div class="heatmap" role="list">${tiles.join('')}</div>
-    </div>
 
-    <div class="mc-list-scroll">
-      ${filtered.length === 0
-        ? `<div class="mc-empty">${esc(history.length === 0 ? t.historyEmpty : t.runsEmptyFiltered)}</div>`
-        : filtered.map((r) => {
-            const v = r.verdict || {};
-            const ic = statusIconMeta(v.status);
-            const isSel = state.selectedRunId === r.id;
-            const thinking = (r.samples || []).reduce((sum, s) => sum + (Number(s?.usage?.thinkingTokens) || 0), 0);
-            const subParts = [r.account || r.engine];
-            if (thinking > 0) subParts.push(`${thinking}t`);
-            if (r.durationMs) subParts.push(fmtDuration(r.durationMs));
-            subParts.push(fmtTime(r.at, lang));
-            return `
-              <div class="mc-hist-row" data-selected="${isSel}" data-action="select-run" data-id="${esc(r.id)}" role="button" tabindex="0">
-                <span class="st-ic ${ic.cls}">${ic.icon}</span>
-                <div class="mc-hist-main">
-                  <div class="mc-hist-title">
-                    <span class="mono">${esc(v.expectedModel || '—')}</span>
-                    ${r.effort ? `<span class="effort-pill">${esc(r.effort)}</span>` : ''}
-                    <span style="color:var(--mc-faint-fg)">→</span>
-                    <span>${esc(v.predictedName || v.predictedModel || '—')}</span>
+      <div class="mc-list-scroll">
+        ${filtered.length === 0
+          ? `<div class="mc-empty">${esc(history.length === 0 ? t.historyEmpty : t.runsEmptyFiltered)}</div>`
+          : filtered.map((r) => {
+              const v = r.verdict || {};
+              const ic = statusIconMeta(v.status);
+              const isSel = state.selectedRunId === r.id;
+              const thinking = (r.samples || []).reduce((sum, s) => sum + (Number(s?.usage?.thinkingTokens) || 0), 0);
+              const subParts = [r.account || r.engine];
+              if (thinking > 0) subParts.push(`${thinking}t`);
+              if (r.durationMs) subParts.push(fmtDuration(r.durationMs));
+              subParts.push(fmtTime(r.at, lang));
+              return `
+                <div class="mc-hist-row" data-selected="${isSel}" data-action="select-run" data-id="${esc(r.id)}" role="button" tabindex="0">
+                  <span class="st-ic ${ic.cls}">${ic.icon}</span>
+                  <div class="mc-hist-main">
+                    <div class="mc-hist-title">
+                      <span class="mc-hist-expected mono">${esc(v.expectedModel || '—')}</span>
+                      ${r.effort ? `<span class="effort-pill">${esc(r.effort)}</span>` : ''}
+                      <span class="mc-hist-arrow">→</span>
+                      <span class="mc-hist-pred">${esc(v.predictedName || v.predictedModel || '—')}</span>
+                    </div>
+                    <div class="mc-hist-sub">${esc(subParts.join(' · '))}</div>
                   </div>
-                  <div class="mc-hist-sub">${esc(subParts.join(' · '))}</div>
+                  <span class="mc-hist-score mono">${esc(recordScoreText(v))}</span>
+                  <button type="button" class="mc-btn mc-btn-ghost mc-btn-icon mc-btn-xs mc-hist-del" data-action="delete-history" data-id="${esc(r.id)}" title="${esc(t.deleteItem)}" aria-label="${esc(t.deleteItem)}">${ICONS.trash}</button>
                 </div>
-                <span class="mc-hist-score mono">${esc(recordScoreText(v))}</span>
-                <button type="button" class="mc-btn mc-btn-ghost mc-btn-icon mc-btn-xs mc-hist-del" data-action="delete-history" data-id="${esc(r.id)}" title="${esc(t.deleteItem)}" aria-label="${esc(t.deleteItem)}">${ICONS.trash}</button>
-              </div>
-            `;
-          }).join('')}
+              `;
+            }).join('')}
+      </div>
     </div>
   `;
 }
@@ -1492,6 +1506,15 @@ appEl.addEventListener('click', async (ev) => {
   } else if (action === 'refresh') {
     state.openPopover = null;
     await loadSnapshot(true);
+  } else if (action === 'open-tab') {
+    state.openPopover = null;
+    render();
+    try {
+      const res = await req('fp.openTab', {});
+      if (!res?.ok) showNotice('err', t.errOpenTab);
+    } catch {
+      showNotice('err', t.errOpenTab);
+    }
   } else if (action === 'toggle-lang') {
     const next = currentLang() === 'zh-CN' ? 'en' : 'zh-CN';
     state.langSetting = next;
@@ -1859,5 +1882,14 @@ if (orca?.plugin?.on) {
 if (document.body?.dataset?.mode === 'tab' && orca?.document?.get) {
   orca.document.get().catch(() => {});
 }
+
+let lastWasTabMode = isTabMode();
+window.addEventListener('resize', () => {
+  const nowTab = isTabMode();
+  if (nowTab !== lastWasTabMode) {
+    lastWasTabMode = nowTab;
+    render();
+  }
+});
 
 loadSnapshot(false);

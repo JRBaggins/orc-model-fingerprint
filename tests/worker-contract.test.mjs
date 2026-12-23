@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { sanitizeHistoryRecord, startWorker } from '../src/worker.mjs';
 
@@ -183,4 +186,48 @@ test('worker supports secret isolation, batch runs, auto routing (AGY Claude -> 
   assert.equal(mock.hostCalls.find((c) => c.m === 'terminal.sendText').params.enter, false);
 
   await worker.stop();
+});
+
+test('worker.openTab opens workspace fallback .orca/model-fingerprint.modelfp and fails gracefully without workspace', async () => {
+  const wsDir = await mkdtemp(join(tmpdir(), 'fp-opentab-'));
+  try {
+    const opened = [];
+    const mock = makeMockOrca();
+    mock.orca.host.has = (m) => ['settings.get', 'workspace.readContext', 'workspace.list', 'editor.open'].includes(m);
+    mock.orca.host.call = async (m, params) => {
+      if (m === 'settings.get') return { settings: { language: 'en' } };
+      if (m === 'workspace.readContext') return { workspaceId: 'ws-1', branch: 'main', displayName: 'demo', terminals: [] };
+      if (m === 'workspace.list') return { workspaces: [{ id: 'ws-1', name: 'demo', branch: 'main', path: wsDir }] };
+      if (m === 'editor.open') {
+        opened.push(params);
+        if (String(params.path).startsWith('/')) throw new Error('outside_workspace');
+        return { opened: true };
+      }
+      return null;
+    };
+
+    const worker = await startWorker(mock.orca);
+    const res = await worker.openTab();
+    assert.equal(res.ok, true);
+    assert.equal(res.path, '.orca/model-fingerprint.modelfp');
+    assert.equal(opened.at(-1).workspaceId, 'ws-1');
+    const stubText = await readFile(join(wsDir, '.orca', 'model-fingerprint.modelfp'), 'utf8');
+    assert.equal(JSON.parse(stubText).kind, 'orc-model-fingerprint');
+    await worker.stop();
+
+    const emptyMock = makeMockOrca();
+    emptyMock.orca.host.has = (m) => ['workspace.readContext', 'workspace.list', 'editor.open'].includes(m);
+    emptyMock.orca.host.call = async (m) => {
+      if (m === 'workspace.readContext') return null;
+      if (m === 'workspace.list') return { workspaces: [] };
+      return null;
+    };
+    const emptyWorker = await startWorker(emptyMock.orca);
+    const failRes = await emptyWorker.openTab();
+    assert.equal(failRes.ok, false);
+    assert.equal(failRes.error, 'open_tab_unavailable');
+    await emptyWorker.stop();
+  } finally {
+    await rm(wsDir, { recursive: true, force: true });
+  }
 });
