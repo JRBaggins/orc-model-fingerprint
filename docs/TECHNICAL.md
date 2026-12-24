@@ -4,7 +4,7 @@
 
 This document explains how `orc-model-fingerprint` works under the hood: system architecture, both statistical fingerprinting engines, auto-routing logic, the unified verdict state machine, subprocess isolation, and security/privacy guarantees.
 
-All formulas, thresholds, and module names below reflect the repository implementation as of `v0.2.2`.
+All formulas, thresholds, and module names below reflect the repository implementation as of `v0.2.3`.
 
 ---
 
