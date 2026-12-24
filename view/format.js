@@ -28,6 +28,13 @@ export function fmtDuration(ms) {
   return `${(n / 1000).toFixed(1)}s`;
 }
 
+export function fmtElapsedSeconds(startedAt, nowMs = Date.now()) {
+  const ts = Number(startedAt);
+  const now = Number(nowMs);
+  if (!Number.isFinite(ts) || ts <= 0 || !Number.isFinite(now)) return '0.0s';
+  return `${(Math.max(0, now - ts) / 1000).toFixed(1)}s`;
+}
+
 export function fmtBytes(bytes) {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n <= 0) return '0 B';

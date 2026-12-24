@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "orc-model-fingerprint",
   "name": "Model Fingerprint",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Detect silent model downgrades and routing swaps for your active Orca models using dual MIT-licensed fingerprinting engines (Dubias 80+ models and TraceOne 48-pairs) across Codex CLI, Claude Code CLI, Antigravity CLI, custom API relays, and manual offline scoring.",
   "author": {
     "name": "JRBaggins",

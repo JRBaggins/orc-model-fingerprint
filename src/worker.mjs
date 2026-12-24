@@ -237,6 +237,7 @@ function compactBatchForIpc(batch) {
       effort: clipText(it.effort, 32),
       engine: clipText(it.engine, 24),
       status: it.status,
+      startedAt: finiteOrNull(it.startedAt),
       recordId: it.record?.id || null,
       verdictStatus: it.record?.verdict?.status || null,
       predictedName: it.record?.verdict?.predictedName || null,
@@ -980,6 +981,7 @@ export async function startWorker(
         effort,
         engine,
         status: 'queued',
+        startedAt: null,
         record: null,
         error: null,
         samples: [],
@@ -1013,6 +1015,7 @@ export async function startWorker(
           const item = activeBatch.items[i];
           activeBatch.currentIndex = i;
           item.status = 'running';
+          item.startedAt = now();
           postProgressThrottled({ phase: 'probing', batch: compactBatchForIpc(activeBatch) }, true);
 
           const res = await executeSingleItem(item.raw, {
@@ -1050,7 +1053,11 @@ export async function startWorker(
             item.error = clipText(res.error || 'probe_failed', 160);
             activeBatch.completed += 1;
           }
-          postProgressThrottled({ phase: 'probing', batch: compactBatchForIpc(activeBatch) }, true);
+          postProgressThrottled({
+            phase: 'probing',
+            batch: compactBatchForIpc(activeBatch),
+            history: await readHistory(),
+          }, true);
         }
       } catch (err) {
         log(`fp.runBatch error: ${err?.stack ?? err}`);

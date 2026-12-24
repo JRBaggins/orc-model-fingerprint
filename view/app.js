@@ -1,15 +1,17 @@
 // Multica-style UI for orc-model-fingerprint (v0.7.0).
 // Calm neutral chrome, floating rounded page card, monochrome CTA, collapsible provider groups,
 // on-demand search/filter strip, hover selection/run actions, and Detection Methodology view.
-import { esc, fmtDuration, fmtPct, fmtRelativeAge, fmtTime, formatPlanLabel } from './format.js';
+import { esc, fmtDuration, fmtElapsedSeconds, fmtPct, fmtRelativeAge, fmtTime, formatPlanLabel } from './format.js';
 import { fmtTemplate, resolveLang, tFor } from './i18n.js';
 import {
   computeHistoryStats,
   filterHistoryForModel,
   filterHistoryRuns,
   filterModelEntries,
+  renderInspectorActionCtaHtml,
   renderMethodologyHtml,
   renderMiniModelStripHtml,
+  renderModelRowRightHtml,
   renderVerdictDetailBodyHtml,
 } from './renderers.js';
 
@@ -268,11 +270,31 @@ function providerDotClass(sub, t) {
 
 function findActiveBatchItem(subId, modelId) {
   if (!state.batch || !state.batch.running || !Array.isArray(state.batch.items)) return null;
-  if (state.batch.mode === 'all-efforts') return null;
-  return state.batch.items.find((it) => {
+  const matches = state.batch.items.filter((it) => {
     if (it.model !== modelId) return false;
     return !it.agent || it.agent === subId;
-  }) || null;
+  });
+  if (matches.length === 0) return null;
+  return (
+    matches.find((it) => it.status === 'running') ||
+    matches.find((it) => it.status === 'queued') ||
+    matches[matches.length - 1]
+  );
+}
+
+function batchStartedAt() {
+  return state.batch?.startedAt || state.progress?.startedAt || 0;
+}
+
+function itemStartedAt(bItem) {
+  return bItem?.startedAt || state.progress?.startedAt || state.batch?.startedAt || 0;
+}
+
+function modelRunningLabel(t) {
+  if (state.batch?.running && state.batch.mode === 'all-efforts' && state.batch.total > 1) {
+    return `${t.rowRunningShort} ${Math.min((state.batch.completed || 0) + 1, state.batch.total)}/${state.batch.total}`;
+  }
+  return t.rowRunningShort;
 }
 
 function buildEntriesForSub(sub, t) {
@@ -633,7 +655,7 @@ function renderPageHeader(t) {
     : '';
 
   const runPill = isTabMode() && (state.running || state.updatingBank)
-    ? `<span class="mc-run-pill"><span class="spin-ic">${ICONS.statusRun}</span><span>${esc(currentRunningLabel(t))}</span><span class="progress-time">${esc(currentElapsedText())}</span></span>`
+    ? `<span class="mc-run-pill"><span class="spin-ic">${ICONS.statusRun}</span><span>${esc(currentRunningLabel(t))}</span><span class="progress-time" data-started-at="${esc(String(batchStartedAt() || ''))}">${esc(currentElapsedText())}</span></span>`
     : '';
 
   const openTabBtn = !isTabMode()
@@ -648,7 +670,7 @@ function renderPageHeader(t) {
       : '';
 
     if (state.running) {
-      rightActions = `${searchBtn}${refreshBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-danger-soft" data-action="cancel-run">${ICONS.stop}<span>${esc(t.stopRun)}</span></button>`;
+      rightActions = `${searchBtn}${refreshBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-secondary" data-action="cancel-run">${ICONS.stop}<span>${esc(t.stopRun)}</span></button>`;
     } else if (checkedCount > 0) {
       rightActions = `${searchBtn}${openTabBtn}<button type="button" class="mc-btn mc-btn-ghost" data-action="clear-checks">${esc(t.clearSelection)}</button><button type="button" class="mc-btn mc-btn-primary" data-action="run-checked">${esc(fmtTemplate(t.runSelectedCompact, { count: checkedCount }))}</button>`;
     } else {
@@ -674,7 +696,7 @@ function renderPanelProgressBar(t) {
     <div class="mc-panel-progress" role="status" aria-live="polite">
       <span class="spin-ic">${ICONS.statusRun}</span>
       <span class="mc-panel-progress-txt">${esc(currentRunningLabel(t))}</span>
-      <span class="progress-time">${esc(currentElapsedText())}</span>
+      <span class="progress-time" data-started-at="${esc(String(batchStartedAt() || ''))}">${esc(currentElapsedText())}</span>
     </div>
   `;
 }
@@ -765,7 +787,8 @@ function renderAccountPopover(sub, t) {
 function renderModelRow(e, t) {
   const bItem = findActiveBatchItem(e.subId, e.model.id);
   const isRun = bItem?.status === 'running' || (state.running && state.runningKey === e.key);
-  const isQueued = bItem?.status === 'queued';
+  const isQueued = !isRun && bItem?.status === 'queued';
+  const runStart = itemStartedAt(bItem);
   const isChecked = state.checkedKeys.has(e.key);
   const isSelected = state.inspectedKey === e.key;
   const isWs = Boolean(e.sub.workspaceModel && e.model.id === e.sub.workspaceModel);
@@ -777,16 +800,26 @@ function renderModelRow(e, t) {
 
   if (isRun) {
     stKey = 'running';
-    metricText = '…';
-    metricCls = '';
   } else if (isQueued) {
     stKey = 'queued';
-    metricText = '…';
-    metricCls = ' is-empty';
   } else if (bItem?.status === 'failed') {
     stKey = 'failed';
     metricText = t.batchFailed;
     metricCls = ' is-err';
+  } else if (bItem?.status === 'done' && bItem.verdictStatus && (!e.latestRec || e.latestRec.id !== bItem.recordId)) {
+    stKey = bItem.verdictStatus;
+    const scoreVal = finiteNum(bItem.probability) ?? finiteNum(bItem.support);
+    metricText = scoreVal !== null ? `${Math.round(scoreVal * 100)}%` : '—';
+    metricCls = bItem.verdictStatus === 'downgraded' || bItem.verdictStatus === 'mismatched'
+      ? ' is-err'
+      : (bItem.verdictStatus === 'mixed' || bItem.verdictStatus === 'inconclusive')
+        ? ' is-warn'
+        : '';
+    if ((bItem.verdictStatus === 'downgraded' || bItem.verdictStatus === 'mismatched') && bItem.predictedName) {
+      diffHtml = `<span class="mc-row-diff">→ ${esc(bItem.predictedName)}</span>`;
+    } else if ((bItem.verdictStatus === 'mixed' || bItem.verdictStatus === 'inconclusive') && bItem.predictedName) {
+      diffHtml = `<span class="mc-row-diff warn">≈ ${esc(bItem.predictedName)}</span>`;
+    }
   } else if (e.latestRec?.verdict) {
     const v = e.latestRec.verdict;
     stKey = v.status;
@@ -808,8 +841,10 @@ function renderModelRow(e, t) {
   }
 
   const ic = statusIconMeta(stKey);
+  const rowState = isRun ? 'running' : isQueued ? 'queued' : 'idle';
+  const runningLabel = modelRunningLabel(t);
   return `
-    <div class="mc-row" data-mc="issue-row" data-selected="${isSelected}" data-action="inspect-entry" data-key="${esc(e.key)}" role="row" tabindex="0">
+    <div class="mc-row" data-mc="issue-row" data-selected="${isSelected}" data-running="${isRun}" data-queued="${isQueued}" data-action="inspect-entry" data-key="${esc(e.key)}" role="row" tabindex="0">
       <span class="mc-row-lead">
         <button type="button" class="mc-row-check" data-action="toggle-check" data-key="${esc(e.key)}" aria-checked="${isChecked}" aria-label="${esc(e.model.label || e.model.id)}"${state.running ? ' disabled' : ''}>
           ${isChecked ? ICONS.check : ''}
@@ -823,10 +858,17 @@ function renderModelRow(e, t) {
         ${diffHtml}
       </span>
       <span class="mc-row-right">
-        <span class="mc-row-metric${metricCls}">${esc(metricText)}</span>
-        ${isRun
-          ? `<button type="button" class="mc-row-run is-stop" data-action="cancel-run" title="${esc(t.stopRowTip)}" aria-label="${esc(t.stopRowTip)}">${ICONS.stop}</button>`
-          : `<button type="button" class="mc-row-run" data-action="run-entry" data-key="${esc(e.key)}" title="${esc(t.runRowTip)}" aria-label="${esc(t.runRowTip)}"${state.running || !e.ok ? ' disabled' : ''}>${ICONS.play}</button>`}
+        ${renderModelRowRightHtml({
+          state: rowState,
+          runningLabel,
+          startedAt: runStart,
+          metricText,
+          metricCls,
+          entryKey: e.key,
+          disabled: state.running || !e.ok,
+          icons: ICONS,
+          t,
+        })}
       </span>
     </div>
   `;
@@ -903,7 +945,8 @@ function renderMonitorList(t) {
     `;
   }
 
-  return `<div class="mc-list-scroll${hasChecksCls}">${groupsHtml}</div>`;
+  const runningCls = state.running ? ' mc-is-running' : '';
+  return `<div class="mc-list-scroll${hasChecksCls}${runningCls}">${groupsHtml}</div>`;
 }
 
 function renderEffortMatrixHtml(batch, modelId, selectedRecId, t) {
@@ -929,13 +972,18 @@ function renderEffortMatrixHtml(batch, modelId, selectedRecId, t) {
         const scoreTxt = scoreVal !== null ? fmtPct(scoreVal, 0) : (it.status === 'running' ? '…' : '—');
         const predTxt = it.predictedName || (it.status === 'running' ? t.rowRunning : it.status === 'failed' ? t.batchFailed : t.batchQueued);
         const attr = it.recordId ? ` data-action="inspect-model-run" data-record-id="${esc(it.recordId)}" role="button" tabindex="0"` : '';
+        const metaHtml = it.status === 'running'
+          ? `<span class="effort-meta mono mc-live-time" data-started-at="${esc(String(it.startedAt || batch.startedAt || ''))}">${esc(fmtElapsedSeconds(it.startedAt || batch.startedAt))}</span>`
+          : it.durationMs
+            ? `<span class="effort-meta mono">${esc(fmtDuration(it.durationMs))}</span>`
+            : '';
         return `
           <div class="effort-row${isSel ? ' is-selected' : ''}${it.recordId ? ' is-clickable' : ''}"${attr}>
             <span class="st-ic ${ic.cls}">${ic.icon}</span>
             <span class="effort-pill">${esc(it.effort || '—')}</span>
             <span class="effort-pred">→ ${esc(predTxt)}</span>
             <span class="effort-score mono">${esc(scoreTxt)}</span>
-            ${it.durationMs ? `<span class="effort-meta mono">${esc(fmtDuration(it.durationMs))}</span>` : ''}
+            ${metaHtml}
           </div>
         `;
       }).join('')}
@@ -950,6 +998,9 @@ function renderModelInspector(entry, t, lang) {
   const shownRec = (pinnedRecId && entry.records.find((r) => r.id === pinnedRecId)) || entry.records[0] || null;
   const bItem = findActiveBatchItem(entry.subId, entry.model.id);
   const isRun = bItem?.status === 'running' || (state.running && state.runningKey === entry.key);
+  const isQueued = !isRun && bItem?.status === 'queued';
+  const runStart = itemStartedAt(bItem);
+  const runningLabel = modelRunningLabel(t);
   const effortMatrixHtml = renderEffortMatrixHtml(state.batch, entry.model.id, shownRec?.id || null, t);
   const planTxt = formatPlanLabel(entry.sub.plan);
   const subMeta = [entry.subName, entry.acct.hasRealAccount ? entry.acct.email : '', planTxt].filter(Boolean).join(' · ');
@@ -961,18 +1012,20 @@ function renderModelInspector(entry, t, lang) {
     : `<div class="mc-insp-title">${esc(entry.model.label || entry.model.id)}</div>
        <div class="mc-insp-sub" title="${esc(subMeta)}">${esc(subMeta)}</div>`;
 
-  const bodyHtml = !shownRec && !isRun && !effortMatrixHtml
+  const bodyHtml = !shownRec && !isRun && !isQueued && !effortMatrixHtml
     ? `<div class="blankslate">
          <div class="blankslate-ic">${ICONS.statusNone}</div>
          <div class="blankslate-title">${esc(fmtTemplate(t.inspectorEmptyTitle, { name: entry.model.label || entry.model.id }))}</div>
          <div class="blankslate-hint">${esc(t.inspectorEmptyHint)}</div>
        </div>`
-    : `${isRun ? `<div class="mc-insp-running"><span class="spin-ic">${ICONS.statusRun}</span><span>${esc(t.inspectorRunningTitle)}</span></div>` : ''}
+    : `${isRun ? `<div class="mc-insp-running" role="status" aria-live="polite"><span class="spin-ic">${ICONS.statusRun}</span><span>${esc(t.inspectorRunningTitle)}</span><span class="progress-time mc-live-time" data-started-at="${esc(String(runStart || ''))}">${esc(fmtElapsedSeconds(runStart))}</span></div>` : ''}
+       ${isQueued ? `<div class="mc-insp-queued">${ICONS.statusQueue}<span>${esc(t.rowQueued)}</span></div>` : ''}
        ${effortMatrixHtml}
        ${entry.records.length > 0 ? renderMiniModelStripHtml(entry.records, shownRec?.id || null, t, lang) : ''}
        ${entry.model.isOrchestrator ? `<div class="subtle-note">${esc(t.orchestratorNote)}</div>` : ''}
        ${shownRec ? renderVerdictDetailBodyHtml(shownRec, t, { lang }) : ''}`;
 
+  const ctaState = isRun ? 'running' : isQueued ? 'queued' : 'idle';
   return `
     <aside class="mc-inspector" aria-label="${esc(entry.model.label || entry.model.id)}">
       <div class="mc-insp-head">
@@ -981,9 +1034,15 @@ function renderModelInspector(entry, t, lang) {
       </div>
       <div class="mc-inspector-body">
         <div class="mc-insp-actions">
-          ${isRun
-            ? `<button type="button" class="mc-btn mc-btn-danger-soft" style="flex:1" data-action="cancel-run">${ICONS.stop}<span>${esc(t.stopRun)}</span></button>`
-            : `<button type="button" class="mc-btn mc-btn-primary" data-action="run-entry" data-key="${esc(entry.key)}"${state.running || !entry.ok ? ' disabled' : ''}>${ICONS.play}<span>${esc(t.runRowTip)}</span></button>`}
+          ${renderInspectorActionCtaHtml({
+            state: ctaState,
+            runningLabel,
+            startedAt: runStart,
+            entryKey: entry.key,
+            disabled: state.running || !entry.ok,
+            icons: ICONS,
+            t,
+          })}
           ${effs.length >= 2
             ? `<button type="button" class="mc-btn mc-btn-secondary" data-action="run-efforts" data-key="${esc(entry.key)}"${state.running || !entry.ok ? ' disabled' : ''}>${esc(fmtTemplate(t.inspectorEffortsBtn, { count: effs.length }))}</button>`
             : ''}
@@ -1397,22 +1456,47 @@ function startProgressTicker() {
       state.progressTimer = null;
       return;
     }
-    const nodes = appEl.querySelectorAll('.progress-time');
-    const startedAt = state.progress?.startedAt || state.batch?.startedAt;
-    if (nodes.length > 0 && startedAt) {
-      const txt = `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
-      for (const el of nodes) el.textContent = txt;
+    const nowMs = Date.now();
+    const fallbackStart = state.progress?.startedAt || state.batch?.startedAt || 0;
+    const nodes = appEl.querySelectorAll('.progress-time, .mc-live-time');
+    for (const el of nodes) {
+      const ts = Number(el.dataset.startedAt) || fallbackStart;
+      el.textContent = fmtElapsedSeconds(ts, nowMs);
     }
-  }, 500);
+  }, 200);
 }
 
 async function launchBatch(mode, label, items) {
   const t = tFor(currentLang());
   if (!Array.isArray(items) || items.length === 0) return;
+  const startTs = Date.now();
   state.notice = null;
   state.running = true;
   state.runningKey = items[0]?.agent && items[0]?.model ? makeKey(items[0].agent, items[0].model) : '';
-  state.progress = { phase: 'probing', startedAt: Date.now() };
+  state.batch = {
+    id: 'optimistic',
+    mode,
+    label,
+    startedAt: startTs,
+    finishedAt: null,
+    running: true,
+    cancelled: false,
+    total: items.length,
+    completed: 0,
+    currentIndex: 0,
+    items: items.map((it, index) => ({
+      index,
+      agent: it.agent || '',
+      model: it.model || '',
+      modelLabel: it.model || '',
+      effort: it.effort || '',
+      engine: it.engine || '',
+      status: index === 0 ? 'running' : 'queued',
+      startedAt: index === 0 ? startTs : null,
+      recordId: null,
+    })),
+  };
+  state.progress = { phase: 'probing', startedAt: startTs };
   startProgressTicker();
   render();
 
@@ -1421,6 +1505,7 @@ async function launchBatch(mode, label, items) {
     if (!res?.ok) {
       state.running = false;
       state.runningKey = '';
+      state.batch = null;
       state.progress = null;
       showNotice('err', errorText(res?.error, t));
       return;
@@ -1430,6 +1515,7 @@ async function launchBatch(mode, label, items) {
   } catch (err) {
     state.running = false;
     state.runningKey = '';
+    state.batch = null;
     state.progress = null;
     showNotice('err', errorText(err?.message || err, t));
   }
@@ -1849,8 +1935,9 @@ if (orca?.plugin?.on) {
     if (!payload) return;
     if (payload.batch) {
       state.batch = payload.batch;
+      if (payload.phase !== 'idle') state.running = Boolean(payload.batch.running);
       const runIt = (payload.batch.items || []).find((it) => it.status === 'running');
-      if (runIt?.agent && runIt?.model) state.runningKey = makeKey(runIt.agent, runIt.model);
+      state.runningKey = runIt?.agent && runIt?.model ? makeKey(runIt.agent, runIt.model) : '';
     }
     if (Array.isArray(payload.history) && state.snapshot) {
       state.snapshot.history = payload.history;
@@ -1868,7 +1955,7 @@ if (orca?.plugin?.on) {
     state.progress = {
       phase: payload.phase || 'probing',
       message: payload.message || '',
-      startedAt: state.progress?.startedAt || state.batch?.startedAt || Date.now(),
+      startedAt: payload.batch?.startedAt || state.progress?.startedAt || Date.now(),
     };
     startProgressTicker();
     render();

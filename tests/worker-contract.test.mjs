@@ -173,6 +173,10 @@ test('worker supports secret isolation, batch runs, auto routing (AGY Claude -> 
 
   assert.equal(traceOneCalls, 2);
   assert.equal(dubiasCalls, 1);
+  // Per-item startedAt and incremental history updates must be emitted while batch is still probing.
+  const activeProgressEvents = mock.posts.filter((p) => p.ev === 'fp.progress' && p.payload?.phase === 'probing' && p.payload?.batch);
+  assert.ok(activeProgressEvents.some((p) => p.payload.batch.items.some((it) => it.status === 'running' && typeof it.startedAt === 'number' && it.startedAt > 0)));
+  assert.ok(activeProgressEvents.some((p) => Array.isArray(p.payload.history) && p.payload.history.length >= 1 && p.payload.batch.items.some((it) => it.status === 'done' && typeof it.startedAt === 'number' && it.startedAt > 0)));
   // Worst severity across batch (downgraded) wins status bar tone.
   assert.equal(mock.statusUpdates.at(-1).tone, 'danger');
 

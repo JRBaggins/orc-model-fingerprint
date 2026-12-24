@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { esc, fmtDuration, fmtPct, fmtRelativeAge, formatPlanLabel } from '../view/format.js';
+import { esc, fmtDuration, fmtElapsedSeconds, fmtPct, fmtRelativeAge, formatPlanLabel } from '../view/format.js';
 import { STRINGS, tFor } from '../view/i18n.js';
 import {
   buildLatestModelStatusMap,
@@ -11,8 +11,10 @@ import {
   filterModelEntries,
   renderBatchMatrixHtml,
   renderHistoryCardHtml,
+  renderInspectorActionCtaHtml,
   renderMethodologyHtml,
   renderMiniModelStripHtml,
+  renderModelRowRightHtml,
   renderVerdictCardHtml,
 } from '../view/renderers.js';
 
@@ -270,4 +272,104 @@ test('renderMethodologyHtml renders dual engines, verdict rules, and privacy gua
   assert.ok(enHtml.includes('17 routes'));
   assert.ok(enHtml.includes('out of bank'));
   assert.ok(enHtml.includes('orca.secrets'));
+});
+
+test('fmtElapsedSeconds formats active timers safely across edge cases', () => {
+  const now = 1_700_000_010_000;
+  assert.equal(fmtElapsedSeconds(null, now), '0.0s');
+  assert.equal(fmtElapsedSeconds(0, now), '0.0s');
+  assert.equal(fmtElapsedSeconds(now - 3450, now), '3.5s');
+  assert.equal(fmtElapsedSeconds(now + 5000, now), '0.0s');
+});
+
+test('running and queued row/inspector render helpers use calm monochrome styles with live timers', () => {
+  const now = 1_700_000_010_000;
+  const startedAt = now - 4200;
+  const icons = {
+    statusRun: '<svg class="mc-spin"></svg>',
+    statusQueue: '<svg class="q-ic"></svg>',
+    play: '<svg class="p-ic"></svg>',
+    stop: '<svg class="s-ic"></svg>',
+  };
+  const zh = tFor('zh-CN');
+  const en = tFor('en');
+
+  const rowRunZh = renderModelRowRightHtml({
+    state: 'running',
+    startedAt,
+    nowMs: now,
+    entryKey: 'codex::gpt-6.3-astra',
+    icons,
+    t: zh,
+  });
+  assert.ok(rowRunZh.includes('mc-row-status is-running'));
+  assert.ok(rowRunZh.includes('mc-spin'));
+  assert.ok(rowRunZh.includes('检测中'));
+  assert.ok(rowRunZh.includes(`data-started-at="${startedAt}"`));
+  assert.ok(rowRunZh.includes('4.2s'));
+  assert.ok(rowRunZh.includes('mc-row-run is-stop'));
+  assert.ok(!/danger|destructive/.test(rowRunZh));
+
+  const rowRunEn = renderModelRowRightHtml({
+    state: 'running',
+    startedAt,
+    nowMs: now,
+    entryKey: 'codex::gpt-6.3-astra',
+    icons,
+    t: en,
+  });
+  assert.ok(rowRunEn.includes('Checking'));
+
+  const rowQueuedZh = renderModelRowRightHtml({
+    state: 'queued',
+    entryKey: 'codex::gpt-6.2-sol',
+    icons,
+    t: zh,
+  });
+  assert.ok(rowQueuedZh.includes('mc-row-status is-queued'));
+  assert.ok(rowQueuedZh.includes('排队中'));
+
+  const rowIdle = renderModelRowRightHtml({
+    state: 'idle',
+    metricText: '96% · 2m',
+    metricCls: '',
+    entryKey: 'codex::gpt-6.3-astra',
+    icons,
+    t: zh,
+  });
+  assert.ok(rowIdle.includes('96% · 2m'));
+  assert.ok(rowIdle.includes('data-action="run-entry"'));
+
+  const ctaRunZh = renderInspectorActionCtaHtml({
+    state: 'running',
+    startedAt,
+    nowMs: now,
+    entryKey: 'codex::gpt-6.3-astra',
+    icons,
+    t: zh,
+  });
+  assert.ok(ctaRunZh.includes('mc-btn-running'));
+  assert.ok(!ctaRunZh.includes('mc-btn-danger-soft'));
+  assert.ok(ctaRunZh.includes('mc-spin'));
+  assert.ok(ctaRunZh.includes('检测中'));
+  assert.ok(ctaRunZh.includes('4.2s'));
+  assert.ok(ctaRunZh.includes('停止检测'));
+
+  const ctaQueuedZh = renderInspectorActionCtaHtml({
+    state: 'queued',
+    entryKey: 'codex::gpt-6.2-sol',
+    icons,
+    t: zh,
+  });
+  assert.ok(ctaQueuedZh.includes('mc-btn-secondary'));
+  assert.ok(ctaQueuedZh.includes('排队中'));
+
+  const ctaIdle = renderInspectorActionCtaHtml({
+    state: 'idle',
+    entryKey: 'codex::gpt-6.3-astra',
+    icons,
+    t: zh,
+  });
+  assert.ok(ctaIdle.includes('mc-btn-primary'));
+  assert.ok(ctaIdle.includes('检测此模型'));
 });

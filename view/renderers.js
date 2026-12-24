@@ -1,6 +1,6 @@
 // Pure HTML renderers for Batch Matrix, Verdict Card, and compact 40-run History Heatmap.
 // Zero DOM dependencies; directly unit-testable in Node.
-import { esc, fmtDuration, fmtPct, fmtRelativeAge, fmtScore, fmtTime, fmtTokens } from './format.js';
+import { esc, fmtDuration, fmtElapsedSeconds, fmtPct, fmtRelativeAge, fmtScore, fmtTime, fmtTokens } from './format.js';
 import { fmtTemplate } from './i18n.js';
 
 const STATUS_META = {
@@ -230,6 +230,11 @@ export function renderBatchMatrixHtml(batch, selectedRecordId = null, t = {}) {
       if (it.thinkingTokens > 0) subParts.push(`${it.thinkingTokens}t`);
       if (it.durationMs) subParts.push(fmtDuration(it.durationMs));
       const clickAttr = it.recordId ? ` data-action="select-history" data-id="${esc(it.recordId)}" role="button" tabindex="0"` : '';
+      const metaHtml = it.status === 'running' && it.startedAt
+        ? `<span class="batch-meta mono mc-live-time" data-started-at="${esc(String(it.startedAt))}">${esc(fmtElapsedSeconds(it.startedAt))}</span>`
+        : subParts.length
+          ? `<span class="batch-meta mono">${esc(subParts.join(' · '))}</span>`
+          : '';
 
       return `
         <div class="batch-row${isSel}${it.recordId ? ' is-clickable' : ''}"${clickAttr}>
@@ -238,7 +243,7 @@ export function renderBatchMatrixHtml(batch, selectedRecordId = null, t = {}) {
           ${it.effort ? `<span class="effort-pill">${esc(it.effort)}</span>` : '<span class="effort-pill is-muted">—</span>'}
           <span class="batch-pred">→ ${esc(resultTxt)}</span>
           <span class="batch-score mono">${esc(scoreTxt)}</span>
-          ${subParts.length ? `<span class="batch-meta mono">${esc(subParts.join(' · '))}</span>` : ''}
+          ${metaHtml}
         </div>
       `;
     })
@@ -253,6 +258,52 @@ export function renderBatchMatrixHtml(batch, selectedRecordId = null, t = {}) {
       <div class="batch-list">${rowsHtml}</div>
     </section>
   `;
+}
+
+export function renderModelRowRightHtml({
+  state = 'idle',
+  runningLabel = '',
+  startedAt = 0,
+  nowMs = Date.now(),
+  metricText = '—',
+  metricCls = '',
+  entryKey = '',
+  disabled = false,
+  icons = {},
+  t = {},
+} = {}) {
+  if (state === 'running') {
+    const ts = Number(startedAt);
+    const tsAttr = Number.isFinite(ts) && ts > 0 ? String(ts) : '';
+    const label = runningLabel || t.rowRunningShort || 'Checking';
+    return `<span class="mc-row-status is-running" role="status" aria-live="polite"><span class="spin-ic">${icons.statusRun || ''}</span><span class="mc-row-status-lbl">${esc(label)}</span><span class="mc-status-sep" aria-hidden="true">·</span><span class="mc-live-time" data-started-at="${esc(tsAttr)}">${esc(fmtElapsedSeconds(startedAt, nowMs))}</span></span><button type="button" class="mc-row-run is-stop" data-action="cancel-run" title="${esc(t.stopRowTip || '')}" aria-label="${esc(t.stopRowTip || '')}">${icons.stop || ''}</button>`;
+  }
+  if (state === 'queued') {
+    return `<span class="mc-row-status is-queued"><span>${esc(t.batchQueued || 'Queued')}</span></span><button type="button" class="mc-row-run" data-action="run-entry" data-key="${esc(entryKey)}" title="${esc(t.runRowTip || '')}" aria-label="${esc(t.runRowTip || '')}" disabled>${icons.play || ''}</button>`;
+  }
+  return `<span class="mc-row-metric${metricCls}">${esc(metricText)}</span><button type="button" class="mc-row-run" data-action="run-entry" data-key="${esc(entryKey)}" title="${esc(t.runRowTip || '')}" aria-label="${esc(t.runRowTip || '')}"${disabled ? ' disabled' : ''}>${icons.play || ''}</button>`;
+}
+
+export function renderInspectorActionCtaHtml({
+  state = 'idle',
+  runningLabel = '',
+  startedAt = 0,
+  nowMs = Date.now(),
+  entryKey = '',
+  disabled = false,
+  icons = {},
+  t = {},
+} = {}) {
+  if (state === 'running') {
+    const ts = Number(startedAt);
+    const tsAttr = Number.isFinite(ts) && ts > 0 ? String(ts) : '';
+    const label = runningLabel || t.rowRunningShort || 'Checking';
+    return `<button type="button" class="mc-btn mc-btn-running" style="flex:1" data-action="cancel-run" title="${esc(t.stopRowTip || '')}" aria-label="${esc(t.stopRowTip || '')}"><span class="mc-run-default"><span class="spin-ic">${icons.statusRun || ''}</span><span>${esc(label)}</span><span class="mc-btn-sep" aria-hidden="true">·</span><span class="mc-btn-time mc-live-time" data-started-at="${esc(tsAttr)}">${esc(fmtElapsedSeconds(startedAt, nowMs))}</span></span><span class="mc-run-hover">${icons.stop || ''}<span>${esc(t.stopRun || 'Stop')}</span></span></button>`;
+  }
+  if (state === 'queued') {
+    return `<button type="button" class="mc-btn mc-btn-secondary" style="flex:1" data-action="cancel-run" title="${esc(t.stopRowTip || '')}" aria-label="${esc(t.stopRowTip || '')}">${icons.statusQueue || ''}<span>${esc(t.batchQueued || 'Queued')}</span></button>`;
+  }
+  return `<button type="button" class="mc-btn mc-btn-primary" data-action="run-entry" data-key="${esc(entryKey)}"${disabled ? ' disabled' : ''}>${icons.play || ''}<span>${esc(t.runRowTip || '')}</span></button>`;
 }
 
 export function renderProgressStripHtml(progress, t, elapsedMs = 0) {
