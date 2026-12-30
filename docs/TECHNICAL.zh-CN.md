@@ -15,7 +15,7 @@ flowchart LR
   UI["Orca 侧栏 / 标签页 UI (view/)"] -->|"fp.* IPC"| W["Trusted Worker (src/worker.mjs)"]
   W --> R["自动路由器"]
   R -->|"CLI 通道"| CLI["隔离子进程探针 (codex / claude / agy)"]
-  R -->|"API 通道"| API["自定义 API 中转 (HTTPS / localhost)"]
+  R -->|"API 通道"| API["自定义 API 中转 (HTTP / HTTPS)"]
   R -->|"手动通道"| MAN["剪贴板 / 安全推入窗格"]
   CLI --> E1["TraceOne 引擎 (pairs48 离线内置)"]
   CLI --> E2["Dubias 引擎 (lmfpd-sdk 本地缓存)"]
@@ -152,7 +152,7 @@ TraceOne 会从 48 对结果中同时提取多组互补特征（对应 `vendor/t
 
 - **按 CLI 最小环境变量白名单**：子进程仅继承 `COMMON_ENV_KEYS`（`PATH`、`HOME`、`USER`、`LOGNAME`、`TMPDIR`、`LANG`、`LC_ALL`、`SHELL`、`XDG_CONFIG_HOME` 及代理变量）与对应 CLI 的专属变量（Codex 仅 `CODEX_HOME`/`OPENAI_*`，Claude 仅 `CLAUDE_CONFIG_DIR`/`ANTHROPIC_*`，Antigravity 仅 `GOOGLE_API_KEY`/`GEMINI_API_KEY`），绝不跨供应商泄漏密钥。
 - **只读且禁用工具的子进程**：探测通过 `codex exec`、`claude -p`、`agy --print` 以只读禁工具模式运行，默认超时 `150s`（可配 `30–300s`），中断/超时时按进程组清理，stdout 上限 `256 KiB`。
-- **严格 URL 校验**：自定义 API Base URL 必须使用 `https://`（仅本机 `localhost` / `127.0.0.1` 允许 `http://`），拒绝内嵌账号密码或查询参数。
+- **严格 URL 校验**：自定义 API Base URL 必须使用 `http://` 或 `https://`，拒绝内嵌账号密码、查询参数或片段。
 - **密钥与存储**：可选 API Key 仅加密保存在 `orca.secrets`（系统钥匙串），绝不写入 `orca.storage` 或历史记录。历史记录上限为 `40` 条 / `180 KiB`。
 - **安全推入窗格**：手动模式推入提示词严格使用 `enter: false`（绝不自动发送），并遵守 Orca `4,096` 字符终端限制。
 - **宽屏标签页入口 (`fp.openTab`)**：使用 `editor.open`（`workspace:write` 权限），优先打开工作区已有 `.modelfp` 或内置模板，必要时仅在 `.orca/model-fingerprint.modelfp` 写入最小占位文件。

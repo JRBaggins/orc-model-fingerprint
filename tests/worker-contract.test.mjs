@@ -147,7 +147,10 @@ test('worker supports secret isolation, batch runs, auto routing (AGY Claude -> 
   });
 
   // Secret isolation check
-  const saved = await worker.saveApiProfile({ baseUrl: 'https://api.example.com/v1', api: 'responses', model: 'gpt-6.2-astra', apiKey: 'sk-secret-xyz' });
+  const saved = await worker.saveApiProfile({ name: 'Local Relay', baseUrl: 'http://192.168.1.10:8080/v1', api: 'responses', model: 'gpt-6.2-astra', apiKey: 'sk-secret-xyz' });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.apiProfile.name, 'Local Relay');
+  assert.equal(saved.apiProfile.baseUrl, 'http://192.168.1.10:8080/v1');
   assert.equal(saved.hasApiKey, true);
   assert.ok(!JSON.stringify(mock.storage.get('fp.apiProfile')).includes('sk-secret-xyz'));
 
@@ -234,4 +237,78 @@ test('worker.openTab opens workspace fallback .orca/model-fingerprint.modelfp an
   } finally {
     await rm(wsDir, { recursive: true, force: true });
   }
+});
+
+test('worker supports http:// custom API checks with optional profile name labels', async () => {
+  const mock = makeMockOrca();
+  const seenTraceOneBaseUrls = [];
+  const seenDubiasBaseUrls = [];
+
+  const worker = await startWorker(mock.orca, {
+    traceOneEngine: {
+      getPrompt: () => 'Return 48 pairs',
+      getRoutes: () => ['gpt-6.2-astra'],
+      getStatus: () => ({ available: true, offline: true, totalRoutes: 17, codexRoutes: ['gpt-6.2-astra'], geminiRoutes: [] }),
+      countPairsPreview: () => 48,
+      analyze: async () => ({
+        platform: 'codex',
+        label: 'gpt-6.2-astra',
+        closed: 'gpt-6.2-astra',
+        path: 'legacy',
+        valid: true,
+        used: 48,
+        support: 0.94,
+        threshold: 0.5,
+        candidates: [{ model: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', score: 1.5, relativeShare: 0.94 }],
+        bankModelIds: ['gpt-6.2-astra'],
+      }),
+    },
+    dubiasEngine: {
+      getStatus: async () => ({ available: true, loaded: true, updating: false, builtAt: '2026-12-20', modelCount: 78, modelIds: ['claude-opus-5.5'], sizeBytes: 100 }),
+      ensureLoaded: async () => {},
+      detectApi: async (cfg) => {
+        seenDubiasBaseUrls.push(cfg.baseUrl);
+        return {
+          analysis: { decision: 'scored', prediction: 'claude-opus-5.5', probability: 0.92, used_outputs: 3, results: [{ model: 'claude-opus-5.5', display_name: 'Claude Opus 5.5', probability: 0.92, score: 1.0 }] },
+          bankModelIds: ['claude-opus-5.5'],
+          builtAt: '2026-12-20',
+          samples: [],
+        };
+      },
+    },
+    runTraceOneApiFn: async (cfg) => {
+      seenTraceOneBaseUrls.push(cfg.baseUrl);
+      return { ok: true, text: '[]', durationMs: 20, responseModel: 'gpt-6.2-astra', usage: { inputTokens: 10, outputTokens: 5 } };
+    },
+  });
+
+  const saved = await worker.saveApiProfile({
+    name: 'Local Relay',
+    baseUrl: 'http://192.168.1.10:8080/v1/',
+    api: 'responses',
+    model: 'gpt-6.2-astra',
+    apiKey: 'sk-relay',
+  });
+  assert.equal(saved.ok, true);
+
+  await worker.runBatch({
+    mode: 'single',
+    label: 'Local Relay · gpt-6.2-astra',
+    items: [
+      { channel: 'api', name: 'Local Relay', baseUrl: 'http://192.168.1.10:8080/v1/', api: 'responses', model: 'gpt-6.2-astra', engine: 'traceone' },
+      { channel: 'api', name: '', baseUrl: 'http://192.168.1.10:8080/v1/', api: 'messages', model: 'claude-opus-5.5', engine: 'dubias' },
+    ],
+  });
+  await worker.waitForIdle();
+
+  assert.deepEqual(seenTraceOneBaseUrls, ['http://192.168.1.10:8080/v1']);
+  assert.deepEqual(seenDubiasBaseUrls, ['http://192.168.1.10:8080/v1']);
+
+  const snap = await worker.buildSnapshot();
+  const traceOneRec = snap.history.find((r) => r.engine === 'traceone');
+  const dubiasRec = snap.history.find((r) => r.engine === 'dubias');
+  assert.equal(traceOneRec?.account, 'Local Relay (192.168.1.10:8080)');
+  assert.equal(dubiasRec?.account, '192.168.1.10:8080');
+
+  await worker.stop();
 });

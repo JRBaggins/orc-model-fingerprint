@@ -1,6 +1,6 @@
 // Sandboxed CLI (Codex, Claude Code, Antigravity) and Custom API Relay probe runners.
 // Enforces minimal per-CLI env isolation, zero credential file reads, process-group kill on abort/timeout,
-// strict loopback-or-HTTPS URL checks, and retry rules aligned with CodexProxy RS.
+// strict HTTP/HTTPS URL checks, and retry rules aligned with CodexProxy RS.
 import { spawn } from 'node:child_process';
 import { accessSync, constants, readdirSync, statSync } from 'node:fs';
 import { mkdtemp, open, rm } from 'node:fs/promises';
@@ -355,12 +355,10 @@ export function validateBaseUrl(rawUrl) {
   } catch {
     return { ok: false, error: 'invalid_base_url' };
   }
-  const host = url.hostname.toLowerCase();
-  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback))) {
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return { ok: false, error: 'insecure_base_url' };
   }
-  if (url.username || url.password || url.search || url.hash) {
+  if (!url.hostname || url.username || url.password || url.search || url.hash) {
     return { ok: false, error: 'invalid_base_url' };
   }
   return { ok: true, url: url.href.replace(/\/+$/, '') };

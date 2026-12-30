@@ -15,7 +15,7 @@ flowchart LR
   UI["Orca Panel / Tab UI (view/)"] -->|"fp.* IPC"| W["Trusted Worker (src/worker.mjs)"]
   W --> R["Auto Router"]
   R -->|"CLI Channel"| CLI["Isolated CLI Probes (codex / claude / agy)"]
-  R -->|"API Channel"| API["Custom API Relay (HTTPS / localhost)"]
+  R -->|"API Channel"| API["Custom API Relay (HTTP / HTTPS)"]
   R -->|"Manual Channel"| MAN["Clipboard / Safe Terminal Paste"]
   CLI --> E1["TraceOne Engine (pairs48, offline)"]
   CLI --> E2["Dubias Engine (lmfpd-sdk, OS cache)"]
@@ -152,7 +152,7 @@ Implemented in `src/node/probe-runners.mjs` and `src/worker.mjs`:
 
 - **Minimal per-CLI environment allowlist**: spawns subprocesses with only `COMMON_ENV_KEYS` (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_ALL`, `SHELL`, `XDG_CONFIG_HOME`, proxy variables) plus provider-specific keys (`CODEX_HOME`/`OPENAI_*` for Codex, `CLAUDE_CONFIG_DIR`/`ANTHROPIC_*` for Claude, `GOOGLE_API_KEY`/`GEMINI_API_KEY` for Antigravity). Keys never leak across providers.
 - **Read-only, tool-disabled CLI flags**: probes invoke `codex exec`, `claude -p`, and `agy --print` with tools disabled and read-only isolation, plus `150s` default timeout (`30–300s` configurable), process-group kill on abort/timeout, and a `256 KiB` stdout cap.
-- **Strict URL validation**: Custom API Base URLs must use `https://` (or `http://` strictly for loopback `localhost` / `127.0.0.1`), with no embedded credentials or query strings.
+- **Strict URL validation**: Custom API Base URLs must use `http://` or `https://`, with no embedded credentials, query strings, or fragments.
 - **Secrets & storage**: optional API keys are saved strictly in `orca.secrets` (OS keychain), never in `orca.storage` or history records. History is capped at `40` entries / `180 KiB`.
 - **Safe terminal paste**: Manual push sends prompts with `enter: false` (never auto-submits) and respects Orca's `4,096`-character terminal cap.
 - **Workspace-scoped Wide Tab (`fp.openTab`)**: opening Wide Tab uses `editor.open` (`workspace:write` capability) targeting existing `.modelfp` files, the bundled template, or a minimal `.orca/model-fingerprint.modelfp` stub when required.

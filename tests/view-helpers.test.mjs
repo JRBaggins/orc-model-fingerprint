@@ -373,3 +373,45 @@ test('running and queued row/inspector render helpers use calm monochrome styles
   assert.ok(ctaIdle.includes('mc-btn-primary'));
   assert.ok(ctaIdle.includes('检测此模型'));
 });
+
+test('renderVerdictCardHtml labels API records with propEndpoint and CLI records with propAccount', () => {
+  const apiRec = {
+    id: 'api-1',
+    at: 3000,
+    engine: 'dubias',
+    channel: 'api',
+    account: 'Local Relay (192.168.1.10:8080)',
+    effort: 'low',
+    durationMs: 1200,
+    verdict: {
+      status: 'verified',
+      expectedModel: 'gpt-6.2-astra',
+      predictedName: 'GPT-6.2 Astra',
+      probability: 0.93,
+      threshold: 0.8,
+      topCandidates: [],
+    },
+  };
+  const cliRec = {
+    ...apiRec,
+    id: 'cli-1',
+    channel: 'cli',
+    account: 'user@example.com',
+  };
+
+  const en = tFor('en');
+  const zh = tFor('zh-CN');
+  const apiEn = renderVerdictCardHtml(apiRec, en, { lang: 'en' });
+  const apiZh = renderVerdictCardHtml(apiRec, zh, { lang: 'zh-CN' });
+  assert.ok(apiEn.includes(`>${en.propEndpoint}<`));
+  assert.equal(en.propEndpoint, 'Endpoint');
+  assert.ok(apiEn.includes('Local Relay (192.168.1.10:8080)'));
+  assert.ok(apiZh.includes(`>${zh.propEndpoint}<`));
+  assert.notEqual(zh.propEndpoint, zh.propAccount);
+  assert.ok(apiZh.includes('Local Relay (192.168.1.10:8080)'));
+
+  const cliEn = renderVerdictCardHtml(cliRec, en, { lang: 'en' });
+  const cliZh = renderVerdictCardHtml(cliRec, zh, { lang: 'zh-CN' });
+  assert.ok(cliEn.includes(`>${en.propAccount}<`));
+  assert.ok(cliZh.includes(`>${zh.propAccount}<`));
+});

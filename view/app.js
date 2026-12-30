@@ -74,6 +74,7 @@ const state = {
   engineOverride: 'auto',
   customEffort: '',
   concurrency: 1,
+  apiName: '',
   apiBaseUrl: '',
   apiFormat: 'responses',
   apiModel: '',
@@ -403,6 +404,7 @@ function hydrateFromSnapshot(snap) {
     }
 
     if (snap.apiProfile) {
+      state.apiName = snap.apiProfile.name || '';
       state.apiBaseUrl = snap.apiProfile.baseUrl || '';
       state.apiFormat = snap.apiProfile.api || 'responses';
       state.apiModel = snap.apiProfile.model || state.manualExpectedModel || '';
@@ -1170,15 +1172,23 @@ function renderRunsView(t, lang) {
 
 function renderApiView(t, lang) {
   const hasKey = Boolean(state.snapshot?.hasApiKey);
+  const savedName = String(state.snapshot?.apiProfile?.name || '').trim();
   const lastRec = findRecordById(state.lastToolRecordId);
   return `
     <div class="mc-list-scroll">
       <div class="mc-card">
         <div class="mc-engine-head">
           <h2 class="mc-card-title">${esc(t.navApi)}</h2>
-          ${hasKey ? `<span class="mc-meta-pill is-pass">${esc(t.apiKeySaved)}</span>` : ''}
+          <div class="mc-hdr-right">
+            ${savedName ? `<span class="mc-meta-pill mc-meta-pill-clip" title="${esc(savedName)}">${esc(savedName)}</span>` : ''}
+            ${hasKey ? `<span class="mc-meta-pill is-pass">${esc(t.apiKeySaved)}</span>` : ''}
+          </div>
         </div>
         <p class="mc-card-desc">${esc(t.toolsApiDesc)}</p>
+        <div class="mc-field">
+          <label for="api-name">${esc(t.apiNameLabel)}</label>
+          <input id="api-name" class="mc-input" type="text" maxlength="60" value="${esc(state.apiName)}" placeholder="${esc(t.apiNamePlaceholder)}" />
+        </div>
         <div class="mc-field">
           <label for="api-url">${esc(t.apiBaseUrl)}</label>
           <input id="api-url" class="mc-input mono" type="url" value="${esc(state.apiBaseUrl)}" placeholder="${esc(t.apiBasePlaceholder)}" />
@@ -1737,11 +1747,15 @@ appEl.addEventListener('click', async (ev) => {
       showToast(t.summaryCopied);
     }
   } else if (action === 'run-api') {
-    await launchBatch('single', state.apiModel.trim() || 'API', [{
+    const apiName = state.apiName.trim();
+    const apiModel = state.apiModel.trim();
+    const batchLabel = apiName ? (apiModel ? `${apiName} · ${apiModel}` : apiName) : (apiModel || 'API');
+    await launchBatch('single', batchLabel, [{
       channel: 'api',
+      name: apiName,
       baseUrl: state.apiBaseUrl.trim(),
       api: state.apiFormat,
-      model: state.apiModel.trim(),
+      model: apiModel,
       effort: state.apiEffort,
       engine: state.apiEngine,
       apiKey: state.apiKeyDraft.trim(),
@@ -1772,6 +1786,7 @@ appEl.addEventListener('click', async (ev) => {
   } else if (action === 'save-api') {
     try {
       const res = await req('fp.saveApiProfile', {
+        name: state.apiName.trim(),
         baseUrl: state.apiBaseUrl.trim(),
         api: state.apiFormat,
         model: state.apiModel.trim(),
@@ -1780,6 +1795,7 @@ appEl.addEventListener('click', async (ev) => {
       });
       if (res?.ok) {
         state.snapshot.apiProfile = res.apiProfile;
+        state.apiName = res.apiProfile.name || '';
         state.snapshot.hasApiKey = res.hasApiKey;
         state.apiKeyDraft = '';
         showNotice('ok', t.apiSavedMsg);
@@ -1844,7 +1860,8 @@ appEl.addEventListener('input', (ev) => {
   if (el.id === 'model-filter-input') {
     state.filterQuery = el.value;
     render();
-  } else if (el.id === 'api-url') state.apiBaseUrl = el.value;
+  } else if (el.id === 'api-name') state.apiName = el.value;
+  else if (el.id === 'api-url') state.apiBaseUrl = el.value;
   else if (el.id === 'api-model') state.apiModel = el.value;
   else if (el.id === 'api-key') state.apiKeyDraft = el.value;
   else if (el.id === 'manual-model') state.manualExpectedModel = el.value;

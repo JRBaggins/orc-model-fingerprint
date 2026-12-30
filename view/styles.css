@@ -1759,6 +1759,13 @@ button.heat-tile { cursor: pointer; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.mc-meta-pill-clip {
+  display: inline-block;
+  line-height: 18px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .mc-meta-pill.is-pass {
   background: var(--mc-success-soft);
   border-color: color-mix(in oklab, var(--mc-success) 24%, transparent);

@@ -16,6 +16,7 @@ import {
   parseAgyJsonOutput,
   parseClaudeJsonOutput,
   parseCodexJsonl,
+  runTraceOneApiProbe,
   validateBaseUrl,
 } from '../src/node/probe-runners.mjs';
 
@@ -61,7 +62,12 @@ test('parsers handle Codex JSONL, Claude JSON, and agy thinkingTokens', () => {
 
 test('URL validation, retry rules, pool retries, and multi-subscription catalog parsers', async () => {
   assert.equal(validateBaseUrl('https://api.openai.com/v1').ok, true);
-  assert.equal(validateBaseUrl('http://example.com/v1').ok, false);
+  assert.equal(validateBaseUrl('http://example.com/v1').ok, true);
+  assert.deepEqual(validateBaseUrl('http://192.168.1.10:8080/v1/'), { ok: true, url: 'http://192.168.1.10:8080/v1' });
+  assert.deepEqual(validateBaseUrl('ftp://example.com/v1'), { ok: false, error: 'insecure_base_url' });
+  assert.deepEqual(validateBaseUrl('http://user:pass@example.com/v1'), { ok: false, error: 'invalid_base_url' });
+  assert.deepEqual(validateBaseUrl('http://example.com/v1?x=1'), { ok: false, error: 'invalid_base_url' });
+  assert.deepEqual(validateBaseUrl('http://example.com/v1#frag'), { ok: false, error: 'invalid_base_url' });
   assert.equal(isRetryableError('http_401', 401), false);
   assert.equal(isRetryableError('http_503', 503), true);
 
@@ -101,4 +107,34 @@ test('URL validation, retry rules, pool retries, and multi-subscription catalog 
   assert.equal(accts.byAgent.codex.signedIn, true);
   assert.equal(accts.byAgent.codex.accounts[0].id, 'system');
   assert.equal(accts.byAgent.agy.accounts[0].id, 'acc-1');
+});
+
+test('runTraceOneApiProbe sends requests to http:// relay endpoints', async () => {
+  let calledUrl = '';
+  let calledMethod = '';
+  const res = await runTraceOneApiProbe({
+    baseUrl: 'http://192.168.1.10:8080/v1/',
+    apiKey: 'sk-local',
+    model: 'gpt-6.2-astra',
+    api: 'responses',
+    prompt: 'Return 48 pairs',
+    fetchFn: async (url, init) => {
+      calledUrl = url;
+      calledMethod = init.method;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'gpt-6.2-astra',
+          output_text: '[[1,"apple"]]',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      };
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(calledMethod, 'POST');
+  assert.equal(calledUrl, 'http://192.168.1.10:8080/v1/responses');
+  assert.equal(res.responseModel, 'gpt-6.2-astra');
+  assert.equal(res.text, '[[1,"apple"]]');
 });

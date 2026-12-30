@@ -118,6 +118,20 @@ function sanitizeUsage(raw) {
   };
 }
 
+function formatApiAccountLabel(apiProfile) {
+  let host = '';
+  try {
+    host = new URL(apiProfile?.baseUrl || '').host;
+  } catch {
+    host = '';
+  }
+  const name = String(apiProfile?.name || '').trim();
+  if (name && host && name.toLowerCase() !== host.toLowerCase()) {
+    return clipText(`${name} (${host})`, 120);
+  }
+  return clipText(name || host, 120);
+}
+
 export function sanitizeHistoryRecord(rec) {
   if (!rec || typeof rec !== 'object') return null;
   const engine = clipText(rec.engine, 24);
@@ -458,9 +472,10 @@ export async function startWorker(
   async function readApiProfile() {
     const raw = await readStorage(STORAGE_KEYS.apiProfile, null);
     if (!raw || typeof raw !== 'object') {
-      return { baseUrl: '', api: 'responses', model: '', effort: 'low' };
+      return { name: '', baseUrl: '', api: 'responses', model: '', effort: 'low' };
     }
     return {
+      name: typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : '',
       baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl.slice(0, 260) : '',
       api: ['responses', 'chat_completions', 'messages', 'gemini'].includes(raw.api) ? raw.api : 'responses',
       model: typeof raw.model === 'string' ? raw.model.slice(0, 120) : '',
@@ -649,6 +664,7 @@ export async function startWorker(
     if (channel === 'api') {
       const storedProfile = await readApiProfile();
       apiProfile = {
+        name: String(input?.name ?? storedProfile.name ?? '').trim().slice(0, 60),
         baseUrl: String(input?.baseUrl ?? storedProfile.baseUrl ?? '').trim(),
         api: ['responses', 'chat_completions', 'messages', 'gemini'].includes(input?.api)
           ? input.api
@@ -658,6 +674,7 @@ export async function startWorker(
       };
       const urlCheck = validateBaseUrl(apiProfile.baseUrl);
       if (!urlCheck.ok) return { ok: false, error: urlCheck.error };
+      apiProfile.baseUrl = urlCheck.url;
       if (!apiProfile.model) return { ok: false, error: 'missing_model' };
 
       const inlineKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
@@ -732,7 +749,7 @@ export async function startWorker(
         engine: 'dubias',
         platform: apiProfile.api,
         agent: null,
-        account: new URL(apiProfile.baseUrl).host,
+        account: formatApiAccountLabel(apiProfile),
         effort: apiProfile.effort || '',
         durationMs: now() - startedAt,
         bankBuiltAt: apiRes.builtAt,
@@ -820,7 +837,7 @@ export async function startWorker(
         engine: 'traceone',
         platform: traceOnePlatform,
         agent: channel === 'cli' ? agent : null,
-        account: channel === 'api' ? new URL(apiProfile.baseUrl).host : (input?.account || ''),
+        account: channel === 'api' ? formatApiAccountLabel(apiProfile) : (input?.account || ''),
         effort,
         durationMs: now() - startedAt,
         bankBuiltAt: null,
@@ -1255,6 +1272,7 @@ export async function startWorker(
 
   async function saveApiProfileHandler(input = {}) {
     const profile = {
+      name: String(input?.name ?? '').trim().slice(0, 60),
       baseUrl: String(input?.baseUrl ?? '').trim().slice(0, 260),
       api: ['responses', 'chat_completions', 'messages', 'gemini'].includes(input?.api) ? input.api : 'responses',
       model: String(input?.model ?? '').trim().slice(0, 120),

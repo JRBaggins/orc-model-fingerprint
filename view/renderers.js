@@ -501,7 +501,7 @@ export function renderVerdictDetailBodyHtml(record, t = {}, { lang = 'en' } = {}
       ${thinkingTok > 0 ? `<span class="mc-prop-k">${esc(t.propThinking || t.thinkingLabel)}</span><span class="mc-prop-v">${esc(`${thinkingTok} tok`)}</span>` : ''}
       <span class="mc-prop-k">${esc(t.propRuntime || t.durationLabel)}</span>
       <span class="mc-prop-v mono">${esc(record.durationMs ? `${fmtDuration(record.durationMs)} · ${record.engine}` : record.engine)}</span>
-      ${record.account ? `<span class="mc-prop-k">${esc(t.propAccount || t.accountLabel)}</span><span class="mc-prop-v" title="${esc(record.account)}">${esc(record.account)}</span>` : ''}
+      ${record.account ? `<span class="mc-prop-k">${esc(record.channel === 'api' ? (t.propEndpoint || t.propAccount || t.accountLabel) : (t.propAccount || t.accountLabel))}</span><span class="mc-prop-v" title="${esc(record.account)}">${esc(record.account)}</span>` : ''}
       ${record.at ? `<span class="mc-prop-k">${esc(t.propTime || t.colTime)}</span><span class="mc-prop-v">${esc(fmtTime(record.at, lang))}</span>` : ''}
     </div>
 
